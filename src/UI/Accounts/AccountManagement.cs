@@ -24,7 +24,7 @@ public partial class MainWindow
         };
         foreach(var row in AccountRows()){
             var item=new MenuItem {
-                Header=row, HeaderTemplate=(DataTemplate)FindResource("accountSummary"),
+                Header=row, HeaderTemplate=(DataTemplate)FindResource("accountMenuRow"),
                 IsChecked=row.Active
             };
             item.Click+=(_,_)=>PickUser(row.Uid);

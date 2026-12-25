@@ -174,6 +174,12 @@ public partial class MainWindow
             var menu=AccountMenu();
             if(menu.Items.Count!=4 || !((System.Windows.Controls.MenuItem)menu.Items[0]).IsChecked)
                 throw new Exception("Missing switch menu or current account marker");
+            menu.IsOpen=true;
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            if(Environment.GetCommandLineArgs().Contains("--preview-ui"))await Task.Delay(300);
+            if(!menu.IsVisible || menu.ActualHeight<=0)throw new Exception("Account menu failed to open");
+            Preview("switch-menu",menu);
+            menu.IsOpen=false;
             var other=(System.Windows.Controls.MenuItem)menu.Items[1];
             other.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
             if(account?.User!=first || AccountVault.Load(accountFolder).Selected!=first.Uid)
@@ -201,16 +207,18 @@ public partial class MainWindow
         }finally{folder.Delete(true);}
     }
 
-    internal void Preview(string name)
+    internal void Preview(string name,FrameworkElement? target=null)
     {
         if(!Environment.GetCommandLineArgs().Contains("--preview-ui"))return;
-        UpdateLayout();
-        var image=new RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,System.Windows.Media.PixelFormats.Pbgra32);
-        image.Render(this);
+        target??=this;
+        target.UpdateLayout();
+        var image=new RenderTargetBitmap((int)target.ActualWidth,(int)target.ActualHeight,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+        image.Render(target);
         var encoder=new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var stream=File.Create(Path.Combine(AppContext.BaseDirectory,name+".png"));
         encoder.Save(stream);
     }
 }
+
 

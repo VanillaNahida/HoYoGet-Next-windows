@@ -17,6 +17,14 @@
         </StackPanel>
     </DockPanel>
 </DataTemplate>
+<DataTemplate x:Key="accountMenuRow">
+    <DockPanel Width="215" Margin="0,3">
+        <TextBlock DockPanel.Dock="Right" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" Foreground="#216340"
+                   VerticalAlignment="Center" FontSize="15" Margin="8,0,4,0" ToolTip="当前账号"
+                   Visibility="{Binding Active,Converter={StaticResource visible}}"/>
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource accountSummary}" HorizontalContentAlignment="Stretch"/>
+    </DockPanel>
+</DataTemplate>
 <Style x:Key="card" TargetType="Border"><Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="16"/><Setter Property="Padding" Value="24"/><Setter Property="Margin" Value="0,0,0,16"/></Style>
 </Window.Resources>
 <Grid>
