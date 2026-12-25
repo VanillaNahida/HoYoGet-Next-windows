@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <Version>0.1.0</Version>
+    <ApplicationIcon>assets/AppIcon.ico</ApplicationIcon>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+  </PropertyGroup>
+  <ItemGroup>
+    <Page Remove="src/App/App.xaml"/>
+    <ApplicationDefinition Include="src/App/App.xaml"/>
+    <Resource Include="assets/AppIcon.png;assets/*_cn.ico"/>
+    <Content Include="src/UI/Accounts/GT4/*" Link="assets/gt4/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <PackageReference Include="QRCoder" Version="1.6.0"/>
+    <PackageReference Include="WPF-UI" Version="4.0.3"/>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50"/>
+  </ItemGroup>
+</Project>

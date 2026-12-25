@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body {margin:0; display:grid; min-height:100vh; place-items:center; font:15px "Microsoft YaHei UI"; color:#355a89}</style>
+<body>正在加载极验安全验证…
+<script src="gt4.js"></script>
+<script src="verify.js"></script>
+<script>
+const send = (type, value) => window.chrome.webview.postMessage({type, value})
+window.HoYoGetNext = {
+  onVerifyShown: () => send('shown'),
+  onVerifySuccess: value => send('success', value),
+  onVerifyError: () => send('error'),
+  onVerifyClose: () => send('cancel')
+}
+window.chrome.webview.addEventListener('message', ({data}) => {
+  try { startGt4Verify(data.gt, data.risk, data.session) }
+  catch { send('error') }
+}, {once:true})
+send(typeof initGeetest4 === 'function' && typeof startGt4Verify === 'function' ? 'ready' : 'error')
+</script>
+</body>
+</html>
