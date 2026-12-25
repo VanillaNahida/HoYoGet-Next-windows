@@ -36,6 +36,7 @@ internal sealed class AccountBrowser : Window
         this.purpose=purpose;
         this.challenge=challenge;
         Owner=owner;
+        FontFamily=owner.FontFamily;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         Title=purpose switch {
             BrowserPurpose.Verify=>"GT4 · 人机验证",

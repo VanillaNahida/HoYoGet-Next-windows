@@ -7,7 +7,11 @@ namespace HoYoGet;
 
 internal sealed class Preferences
 {
-    internal static readonly string Root = Path.Combine(AppContext.BaseDirectory,"data");
+    // A self-extracting bundle runs from a temporary directory. Keep user files next to the EXE.
+    internal static readonly string ProgramDirectory = Environment.ProcessPath is string exe &&
+        !string.Equals(Path.GetFileNameWithoutExtension(exe),"dotnet",StringComparison.OrdinalIgnoreCase)
+        ? Path.GetDirectoryName(exe)! : AppContext.BaseDirectory;
+    internal static readonly string Root = Path.Combine(ProgramDirectory,"data");
     internal static readonly string Profile = Path.Combine(Root,"WebView2");
     internal static readonly string Avatar = Path.Combine(Root,"avatar.jpg");
     static string Key(int g,int r) => new[]{"ys","sr","zzz"}[g] + (r==0?"-china":"-global");

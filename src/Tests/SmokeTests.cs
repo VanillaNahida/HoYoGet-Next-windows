@@ -8,6 +8,7 @@ public partial class App
         var temp=System.IO.Path.GetTempFileName();
         try{
             window.Show();
+            await ReleaseTests.Check(window,args);
             var rows=HoYoGet.MainWindow.Rows([new Role("hk4e_cn","1","test","60","cn_gf01","国服"),
                 new Role("nap_cn","2","test","60","prod_gf_cn","国服")],"");
             await window.TestAccountFlow();

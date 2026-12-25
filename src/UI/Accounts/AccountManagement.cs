@@ -19,6 +19,7 @@ public partial class MainWindow
     ContextMenu AccountMenu()
     {
         var menu=new ContextMenu {
+            FontFamily=FontFamily,
             PlacementTarget=SwitchButton, Placement=PlacementMode.Bottom,
             VerticalOffset=4, MinWidth=245, MaxWidth=335
         };

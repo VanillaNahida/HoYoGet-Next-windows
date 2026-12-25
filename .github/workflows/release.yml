@@ -1,0 +1,161 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布的版本标签，如 v1.0.2（不存在时自动创建）"
+        required: true
+
+permissions:
+  contents: write
+
+
+jobs:
+  detect:
+    if: github.event_name == 'workflow_dispatch' || (!github.event.deleted && contains(github.event.head_commit.message, 'build'))
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      tag: ${{ steps.parse.outputs.tag }}
+    steps:
+      - name: 识别发布版本
+        id: parse
+        shell: python
+        run: |
+          import json, os, re
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              event = json.load(f)
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              tag = event["inputs"]["tag"]
+              if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", tag):
+                  raise SystemExit("无效的手动发布标签")
+          else:
+              message = event["head_commit"]["message"]
+              versions = set(re.findall(r"(?<![A-Za-z0-9_.])v[0-9]+\.[0-9]+\.[0-9]+(?![A-Za-z0-9_+.-])", message))
+              if "build:" not in message or not versions:
+                  print("未匹配发布格式，跳过构建")
+                  raise SystemExit(0)
+              if len(versions) != 1:
+                  raise SystemExit("提交信息包含多个版本号，无法确定发布版本")
+              tag = versions.pop()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              print(f"tag={tag}", file=f)
+
+  release:
+    needs: detect
+    if: needs.detect.outputs.tag != ''
+    runs-on: windows-latest
+    timeout-minutes: 40
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      TAG: ${{ needs.detect.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 校验发布标签的目标提交
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git show-ref --verify --quiet "refs/tags/$TAG" &&
+             [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+            echo "标签 $TAG 已指向其他提交" >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: 构建 Windows x64 四种发布包
+        shell: pwsh
+        run: ./tools/publish.ps1 -Tag $env:TAG
+
+      - name: 验证四个发布包和内嵌版本
+        shell: pwsh
+        run: ./tools/test-packages.ps1 -Tag $env:TAG
+
+      - name: 生成更新日志和 Release 说明
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          range=HEAD
+          if [[ -n "$prev" ]]; then range="$prev..HEAD"; fi
+          changes=$(git log "$range" -n 80 --no-merges --pretty=format:'- %s')
+          {
+            echo "# HoYoGet Next Windows $version"
+            echo
+            echo "> 发布日期 $(TZ=CST-8 date +%Y-%m-%d)（北京时间）"
+            echo
+            echo "## 更新内容"
+            echo
+            echo "${changes:-- 常规更新}"
+            echo
+            echo "## Windows x64 下载"
+            echo
+            echo "内置运行库版可直接运行，依赖运行库版需要 .NET 10 Desktop Runtime x64。网页功能需要 Edge WebView2 Runtime。多文件版请完整解压后运行 HoYoGet.exe。"
+            echo
+            echo "| 运行环境 | 形式 | GitHub | CNB |"
+            echo "| --- | --- | --- | --- |"
+            for mode in self-contained framework-dependent; do
+              runtime="内置 .NET"
+              if [[ "$mode" == framework-dependent ]]; then runtime="依赖 .NET"; fi
+              for format in single multi; do
+                layout="单文件"; ext=exe
+                if [[ "$format" == multi ]]; then layout="多文件"; ext=zip; fi
+                asset="HoYoGet-Next-windows-$version-win-x64-$mode-$format.$ext"
+                test -s "dist/$TAG/$asset"
+                echo "| $runtime | $layout | [下载](https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$asset) | [镜像](https://cnb.cool/$GITHUB_REPOSITORY/-/releases/download/$TAG/$asset) |"
+              done
+            done
+          } > CHANGELOG.md
+
+      - name: 创建标签
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! git show-ref --verify --quiet "refs/tags/$TAG"; then
+            git tag "$TAG"
+            git push origin "refs/tags/$TAG"
+          fi
+
+      - name: 发布 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: HoYoGet Next Windows ${{ env.TAG }}
+          body_path: CHANGELOG.md
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: ${{ contains(env.TAG, '-') }}
+          files: |
+            dist/${{ env.TAG }}/*.exe
+            dist/${{ env.TAG }}/*.zip
+            CHANGELOG.md
+
+  mirror:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/sync-to-cnb.yml
+    secrets:
+      CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+      CNB_USERNAME: ${{ secrets.CNB_USERNAME }}
+
+  sync-release:
+    needs: [detect, mirror]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/sync-release-to-cnb.yml
+    with:
+      tag: ${{ needs.detect.outputs.tag }}
+    secrets:
+      CNB_TOKEN: ${{ secrets.CNB_TOKEN }}

@@ -1,4 +1,4 @@
-<Window x:Class="HoYoGet.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" Title="HoYoGet Next" Icon="/assets/AppIcon.png" Width="1060" Height="730" MinWidth="820" MinHeight="600" Background="#F3F6FC" FontFamily="Microsoft YaHei UI" Foreground="#172C4B" WindowStartupLocation="CenterScreen">
+<Window x:Class="HoYoGet.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:app="clr-namespace:HoYoGet" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" Title="HoYoGet Next" Icon="/assets/AppIcon.png" Width="1060" Height="730" MinWidth="820" MinHeight="600" Background="#F3F6FC" FontFamily="{StaticResource ContentControlThemeFontFamily}" Foreground="#172C4B" WindowStartupLocation="CenterScreen">
 <Window.Resources>
 <BooleanToVisibilityConverter x:Key="visible"/>
 <DataTemplate x:Key="accountSummary">
@@ -32,7 +32,7 @@
 <Border Background="#E7EEFA" Padding="14,26">
 <DockPanel>
 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,0,32"><Image Source="/assets/AppIcon.png" Width="38"/><TextBlock VerticalAlignment="Center" FontWeight="Bold" Margin="8,0" Text="HoYoGet Next"/></StackPanel>
-<TextBlock DockPanel.Dock="Bottom" Margin="12" Foreground="#526581" Text="Windows   /   0.1.0"/>
+<TextBlock DockPanel.Dock="Bottom" Margin="12" Foreground="#526581" TextWrapping="Wrap" Text="{x:Static app:Releases.Sidebar}"/>
 <ListBox x:Name="Nav" Background="Transparent" BorderThickness="0" SelectionChanged="Navigate">
 <ListBoxItem Padding="14" Content="本地获取"/><ListBoxItem Padding="14" Content="账号登录"/><ListBoxItem Padding="14" Content="云游戏"/><ListBoxItem Padding="14" Content="关于"/>
 </ListBox>
@@ -182,9 +182,8 @@
 <Image Width="78" Height="78" HorizontalAlignment="Left" Name="Avatar" Source="/assets/AppIcon.png"><Image.Clip><EllipseGeometry Center="39,39" RadiusX="39" RadiusY="39"/></Image.Clip></Image>
 <TextBlock Margin="0,16,0,8" FontSize="21" FontWeight="Bold" Text="香草味的纳西妲喵"/>
 <TextBlock Text="珍贵的东西绝不会消失，因为奇迹与爱一直停留"/>
-<TextBlock Margin="0,24,0,10" Text="HoYoGet Next for Windows   ·   v0.1.0"/>
-<WrapPanel><ui:Button Click="Source" Content="GitHub  ·  HoYoGet-Next"/><ui:Button Click="Update" Margin="10,0" Appearance="Primary" Content="检查更新"/></WrapPanel>
+<TextBlock Margin="0,24,0,10" Text="{x:Static app:Releases.About}"/>
+<WrapPanel><ui:Button Click="Source" Content="GitHub  ·  HoYoGet-Next-windows"/><ui:Button Name="UpdateButton" Click="Update" Margin="10,0" Appearance="Primary" Content="检查更新"/></WrapPanel>
 </StackPanel></Border></StackPanel>
 <TextBlock Grid.Row="2" Name="Status" TextWrapping="Wrap" Foreground="#355A89" Margin="0,10,0,0"/>
 </Grid></Grid></Window>
-

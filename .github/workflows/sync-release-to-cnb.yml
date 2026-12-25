@@ -1,0 +1,182 @@
+# 把 GitHub Release（说明 + 资产文件）同步到 cnb.cool 的 Release 列表，保持两边一致。
+#
+# 需要的 Secrets：
+#   CNB_TOKEN  必填，CNB 访问令牌
+#
+# 说明：CNB 上没有对应 tag 时无法创建 Release，请确认 tag 已由 Sync to CNB workflow 镜像过去
+# （推 tag 会触发它）。
+name: Sync Release to CNB
+
+on:
+  release:
+    types: [published, edited]
+  workflow_call:
+    secrets:
+      CNB_TOKEN:
+        required: true
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要同步的 Release 标签，如 v1.0.2"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-release-to-cnb-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  CNB_API: "https://api.cnb.cool"
+  CNB_REPO: ${{ github.repository }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 读取 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]] || exit 1
+          gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > "${RUNNER_TEMP}/release.json"
+          jq '{tag: .tag_name, name: .name, prerelease: .prerelease, assets: [.assets[].name]}' "${RUNNER_TEMP}/release.json"
+
+      - name: 同步 Release 到 CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          : "${CNB_TOKEN:?请配置 CNB_TOKEN}"
+          # 调 CNB API：成功输出响应体；失败把 HTTP 状态和响应体打到日志，方便定位
+          api() {
+            local resp code body
+            if ! resp=$(curl -sS -w '\n%{http_code}' \
+              -H "Authorization: Bearer ${CNB_TOKEN}" -H "Accept: application/json" "$@"); then
+              echo "curl 请求 CNB API 失败" >&2
+              return 1
+            fi
+            code=$(printf '%s' "$resp" | tail -n1)
+            body=$(printf '%s' "$resp" | sed '$d')
+            if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
+              echo "CNB API HTTP ${code}: $(printf '%s' "$body" | head -c 500)" >&2
+              return 1
+            fi
+            printf '%s' "$body"
+          }
+
+          # CNB API 必须显式带 Accept，否则 406（curl 默认的 */* 不被接受）
+          echo "探测 CNB 令牌："
+          curl -sS -o /dev/null -w 'GET /user -> HTTP %{http_code}\n' \
+            -H "Authorization: Bearer ${CNB_TOKEN}" -H 'Accept: application/json' \
+            "${CNB_API}/user" || echo "连接 CNB API 失败"
+
+          f="${RUNNER_TEMP}/release.json"
+          tag=$(jq -r '.tag_name' "$f")
+          name=$(jq -r '.name // .tag_name' "$f")
+          body=$(jq -r '.body // ""' "$f")
+          prerelease=$(jq -r '.prerelease' "$f")
+          target=$(jq -r '.target_commitish // ""' "$f")
+
+          # 找到或创建 CNB Release；tag 可能刚被镜像过去，创建失败就等一会儿重试
+          release_id=""
+          for attempt in 1 2 3 4 5; do
+            if got=$(api "${CNB_API}/${CNB_REPO}/-/releases/tags/${tag}" 2>/dev/null); then
+              release_id=$(printf '%s' "$got" | jq -r '.id // empty')
+            fi
+            if [ -n "${release_id:-}" ]; then
+              echo "CNB 上已有 ${tag} 的 Release（id=${release_id}）"
+              break
+            fi
+            echo "CNB 上还没有 ${tag} 的 Release，尝试创建（第 ${attempt} 次）…"
+            # 注意：CNB 的 make_latest 是字符串（"true"/"false"/"legacy"），不是布尔
+            payload=$(jq -n --arg t "$tag" --arg n "$name" --arg b "$body" \
+              --argjson p "$prerelease" --arg tc "$target" \
+              '{tag_name: $t, name: $n, body: $b, prerelease: $p, make_latest: (if $p then "false" else "true" end)}
+               + (if $tc != "" then {target_commitish: $tc} else {} end)')
+            if created=$(api -X POST -H 'Content-Type: application/json' -d "$payload" \
+              "${CNB_API}/${CNB_REPO}/-/releases"); then
+              echo "创建响应：$(printf '%s' "$created" | head -c 500)"
+              release_id=$(printf '%s' "$created" | jq -r '.id // empty')
+              if [ -n "${release_id:-}" ]; then
+                break
+              fi
+            fi
+            sleep 20
+          done
+          if [ -z "${release_id:-}" ]; then
+            echo "创建 CNB Release 失败，请看上面的 CNB API 报错（令牌权限 / tag 是否已镜像到 CNB）" >&2
+            exit 1
+          fi
+          echo "CNB Release ID：${release_id}"
+          # 名称与说明统一以 GitHub 为准（刚创建时也顺手写一遍）
+          payload=$(jq -n --arg n "$name" --arg b "$body" '{name: $n, body: $b}')
+          api -X PATCH -H 'Content-Type: application/json' -d "$payload" \
+            "${CNB_API}/${CNB_REPO}/-/releases/${release_id}" > /dev/null
+
+
+
+          # 上传单个文件到 CNB Release（asset-upload-url → PUT → 确认），失败返回非 0
+          upload_asset() {
+            local name="$1" file="$2" size upload upload_url verify_url ok try code
+            size=$(stat -c%s "$file")
+            echo "本地大小：${size} 字节"
+            upload=$(api -X POST -H 'Content-Type: application/json' \
+              -d "$(jq -n --arg n "$name" --argjson s "$size" '{asset_name: $n, size: $s, overwrite: true}')" \
+              "${CNB_API}/${CNB_REPO}/-/releases/${release_id}/asset-upload-url")
+            upload_url=$(printf '%s' "$upload" | jq -r '.upload_url // empty')
+            verify_url=$(printf '%s' "$upload" | jq -r '.verify_url // empty')
+            if [ -z "$upload_url" ]; then
+              echo "获取上传地址失败：${name}" >&2
+              return 1
+            fi
+            echo "上传主机：$(printf '%s' "$upload_url" | sed -E 's#^https?://([^/]+).*#\1#')"
+            ok=0
+            for try in 1 2 3; do
+              code=$(curl --retry 2 --upload-file "$file" -sS -o "${RUNNER_TEMP}/put.out" -w '%{http_code}' -X PUT \
+                -H 'Content-Type: application/octet-stream' "$upload_url")
+              echo "PUT 第 ${try} 次 -> HTTP ${code}"
+              if [ "${code}" -ge 200 ] && [ "${code}" -lt 300 ]; then
+                ok=1
+                break
+              fi
+              head -c 300 "${RUNNER_TEMP}/put.out" || true
+              echo
+              sleep 5
+            done
+            if [ "${ok}" -ne 1 ]; then
+              echo "上传失败：${name}" >&2
+              return 1
+            fi
+            if [ -n "$verify_url" ]; then
+              [[ "$verify_url" == "${CNB_API}/"* ]] || return 1
+              api -X POST "$verify_url" > /dev/null
+              echo "已确认：${name}"
+            fi
+            echo "已同步资产：${name}"
+          }
+
+          jq -r '.assets[] | @base64' "$f" | while read -r raw; do
+            asset=$(printf '%s' "$raw" | base64 -d)
+            asset_name=$(printf '%s' "$asset" | jq -r '.name')
+            asset_url=$(printf '%s' "$asset" | jq -r '.url')
+            [[ "$asset_name" =~ ^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$ ]] || exit 1
+            [[ "$asset_url" == https://api.github.com/* ]] || exit 1
+            file="${RUNNER_TEMP}/${asset_name}"
+            echo "下载 ${asset_name} …"
+            curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/octet-stream" -o "$file" "$asset_url"
+            upload_asset "$asset_name" "$file"
+          done
+
+          echo "--- CNB 上的附件 ---"
+          api "${CNB_API}/${CNB_REPO}/-/releases/${release_id}" | jq -r '.assets[]? | "\(.name)  \(.size) 字节"' || true
+          echo "同步完成"

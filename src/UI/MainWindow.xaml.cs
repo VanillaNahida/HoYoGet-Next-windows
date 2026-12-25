@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Diagnostics;
 using System.Net.Http;
-using System.Text.Json;
+
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -195,21 +195,23 @@ public partial class MainWindow : Window
             w.Source=new Uri(url);
         }catch{if(view==w){CloseWeb(this,new());Status.Text="启动失败，请检查 data 目录写入权限和 Edge WebView2 Runtime 后刷新。";}}
     }
-    void Source(object s,RoutedEventArgs e)=>Process.Start(new ProcessStartInfo("https://github.com/VanillaNahida/HoYoGet-Next"){UseShellExecute=true});
+    void Source(object s,RoutedEventArgs e)=>Process.Start(new ProcessStartInfo(Releases.Project){UseShellExecute=true});
     async void Update(object s,RoutedEventArgs e)
     {
+        UpdateButton.IsEnabled=false;
         Status.Text="正在检查 Windows 版本…";
         try{
-            using var req=new HttpRequestMessage(HttpMethod.Get,"https://api.github.com/repos/VanillaNahida/HoYoGet-Next-windows/releases/latest");
-            req.Headers.UserAgent.ParseAdd("HoYoGet/0.1");
-            using var resp=await http.SendAsync(req);
+            var tag=await Releases.Latest();
             if(Nav.SelectedIndex!=3)return;
-            if((int)resp.StatusCode==404){Status.Text="未找到公开的 Windows 发布版本。";return;}
-            using var doc=JsonDocument.Parse(await resp.EnsureSuccessStatusCode().Content.ReadAsStringAsync());
-            var version=Version.Parse(doc.RootElement.GetProperty("tag_name").GetString()!.TrimStart('v','V'));
-            Status.Text=version>new Version(0,1,0)?"发现新版本 "+version:"已是最新版本";
-            if(version>new Version(0,1,0) && MessageBox.Show("前往 Windows 发布页？","发现新版本 "+version,MessageBoxButton.YesNo)==MessageBoxResult.Yes)
-                Process.Start(new ProcessStartInfo("https://github.com/VanillaNahida/HoYoGet-Next-windows/releases/latest"){UseShellExecute=true});
-        }catch{if(Nav.SelectedIndex==3)Status.Text="检查失败，请检查网络或发布版本格式。";}
+            if(tag==null){Status.Text="未找到公开的 Windows 发布版本。";return;}
+            var comparison=Releases.Compare(tag,Releases.Local);
+            Status.Text=$"当前 v{Releases.Local}   ·   GitHub {tag}   ·   "+
+                (comparison>0?"发现新版本":comparison==0?"已是最新版本":"本地版本较新");
+            if(comparison>0 && MessageBox.Show(this,$"当前版本为 v{Releases.Local}，前往 GitHub 下载 {tag}？",
+                "发现新版本",MessageBoxButton.YesNo)==MessageBoxResult.Yes)
+                Process.Start(new ProcessStartInfo(Releases.Project+"/releases/tag/"+Uri.EscapeDataString(tag)){UseShellExecute=true});
+        }catch(FormatException){if(Nav.SelectedIndex==3)Status.Text="无法识别 GitHub Release 标签中的版本号。";}
+        catch{if(Nav.SelectedIndex==3)Status.Text="检查更新失败，请检查网络后重试。";}
+        finally{UpdateButton.IsEnabled=true;}
     }
 }

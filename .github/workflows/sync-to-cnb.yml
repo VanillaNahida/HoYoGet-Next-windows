@@ -1,0 +1,69 @@
+# 把 GitHub 仓库完整镜像（覆盖）到 cnb.cool
+# 触发：每次 push、删分支/删 tag、手动运行、每天兜底一次
+#
+# 需要的仓库 Secrets（Settings -> Secrets and variables -> Actions）：
+#   CNB_TOKEN     必填，CNB 访问令牌页面给的 Token
+#   CNB_USERNAME  选填，CNB 页面给的 Git Username；不建则默认用 cnb
+name: Sync to CNB
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  delete:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      CNB_TOKEN:
+        required: true
+      CNB_USERNAME:
+        required: false
+  schedule:
+    - cron: "17 3 * * *"   # 每天 03:17 UTC（北京 11:17）兜底重建一次
+
+# 同一时刻只跑一个镜像任务，避免并发强推互相覆盖
+concurrency:
+  group: sync-to-cnb
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # cnb.cool 仓库路径：group/repo，不要带 https:// 和 .git
+  CNB_REPO: ${{ github.repository }}
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 建立本地裸镜像（全部分支 + tags）
+        env:
+          SRC_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          : "${SRC_TOKEN:?Missing GitHub token}"
+          git init --bare -q mirror.git
+          cd mirror.git
+          git remote add origin "https://x-access-token:$SRC_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git config --replace-all remote.origin.fetch '+refs/heads/*:refs/heads/*'
+          git config --add remote.origin.fetch '+refs/tags/*:refs/tags/*'
+          git fetch -q --prune --prune-tags origin
+          echo "本次将同步的 refs:"
+          git for-each-ref --format='  %(refname)' refs/heads refs/tags
+
+      - name: 强推覆盖到 cnb.cool
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_USERNAME: ${{ secrets.CNB_USERNAME }}
+          GIT_TERMINAL_PROMPT: "0"   # 认证失败立刻报错，而不是干等
+        run: |
+          set -euo pipefail
+          cd mirror.git
+          : "${CNB_TOKEN:?请配置 CNB_TOKEN}"
+          echo "推送目标: https://cnb.cool/$CNB_REPO（用户名: ${CNB_USERNAME:-cnb}）"
+          # 用 credential helper 传凭据，避免令牌里的特殊字符破坏 URL 编码
+          git -c credential.helper= \
+              -c credential.helper='!f() { echo "username=${CNB_USERNAME:-cnb}"; echo "password=$CNB_TOKEN"; }; f' \
+              push --mirror "https://cnb.cool/$CNB_REPO"
