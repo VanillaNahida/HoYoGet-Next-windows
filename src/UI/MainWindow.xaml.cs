@@ -27,8 +27,12 @@ public partial class MainWindow : Window
         Nav.SelectedIndex=0;
         Game.SelectedIndex=prefs.Game;
         Region.SelectedIndex=prefs.Region;
+        UpdateChannel.SelectedIndex=prefs.UseGitHubUpdates?1:0;
         ready=true;
-        if(Array.IndexOf(Environment.GetCommandLineArgs(),"--self-test")<0)Loaded+=(_,_)=>Restore();
+        if(Array.IndexOf(Environment.GetCommandLineArgs(),"--self-test")<0){
+            Loaded+=(_,_)=>Restore();
+            ContentRendered+=StartupCheck;
+        }
         passport.Verify=VerifyChallenge;
         openDevicePage=ct=>new AccountBrowser(this,BrowserPurpose.Device).Open(ct);
         cooldown.Tick+=(_,_)=>UpdateCooldown();
@@ -204,22 +208,54 @@ public partial class MainWindow : Window
         }catch{if(view==w){CloseWeb(this,new());Status.Text="启动失败，请检查 data 目录写入权限和 Edge WebView2 Runtime 后刷新。";}}
     }
     void Source(object s,RoutedEventArgs e)=>Process.Start(new ProcessStartInfo(Releases.Project){UseShellExecute=true});
-    async void Update(object s,RoutedEventArgs e)
+    int updateRequest;
+    async void StartupCheck(object? sender,EventArgs e)
     {
-        UpdateButton.IsEnabled=false;
-        Status.Text="正在检查 Windows 版本…";
+        ContentRendered-=StartupCheck;
+        await CheckUpdate(false);
+    }
+
+    void ChannelChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(!ready)return;
+        updateRequest++;
+        UpdateButton.IsEnabled=true;
+        prefs.UseGitHubUpdates=UpdateChannel.SelectedIndex==1;
+        Status.Text=prefs.Save(Preferences.Root)?"":"更新渠道未能保存，请检查 data 目录权限。";
+    }
+
+    async void Update(object sender,RoutedEventArgs e)=>await CheckUpdate(true);
+
+    internal async Task CheckUpdate(bool manualCheck,HttpClient? client=null)
+    {
+        int request=++updateRequest;
+        bool github=prefs.UseGitHubUpdates;
+        string channel=github?"GitHub":"CNB";
+        bool Current()=>request==updateRequest && IsVisible && (!manualCheck || Nav.SelectedIndex==3);
+        if(manualCheck){
+            UpdateButton.IsEnabled=false;
+            Status.Text=$"正在通过 {channel} 检查更新…";
+        }
         try{
-            var tag=await Releases.Latest();
-            if(Nav.SelectedIndex!=3)return;
-            if(tag==null){Status.Text="未找到公开的 Windows 发布版本。";return;}
-            var comparison=Releases.Compare(tag,Releases.Local);
-            Status.Text=$"当前 v{Releases.Local}   ·   GitHub {tag}   ·   "+
-                (comparison>0?"发现新版本":comparison==0?"已是最新版本":"本地版本较新");
-            if(comparison>0 && MessageBox.Show(this,$"当前版本为 v{Releases.Local}，前往 GitHub 下载 {tag}？",
-                "发现新版本",MessageBoxButton.YesNo)==MessageBoxResult.Yes)
-                Process.Start(new ProcessStartInfo(Releases.Project+"/releases/tag/"+Uri.EscapeDataString(tag)){UseShellExecute=true});
-        }catch(FormatException){if(Nav.SelectedIndex==3)Status.Text="无法识别 GitHub Release 标签中的版本号。";}
-        catch{if(Nav.SelectedIndex==3)Status.Text="检查更新失败，请检查网络后重试。";}
-        finally{UpdateButton.IsEnabled=true;}
+            var release=await Releases.Latest(github,client);
+            if(!Current())return;
+            if(release==null){
+                if(manualCheck)Status.Text="未找到公开发布的版本。";
+                return;
+            }
+            bool newer=Releases.Compare(release.Tag,Releases.Local)>0;
+            if(manualCheck)Status.Text=$"当前 v{Releases.Local}   ·   {channel} {release.Tag}   ·   "+
+                (newer?"发现新版本":"暂无更新");
+            if(!newer)return;
+            var dialog=new UpdateDialog(channel,release){Owner=this};
+            if(dialog.ShowDialog()!=true)return;
+            var url=Releases.LatestUrl(github);
+            try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
+            catch{MessageBox.Show(this,"无法打开浏览器，请访问 "+url,"前往下载");}
+        }catch(Exception){
+            if(manualCheck && Current())Status.Text=$"{channel} 检查更新失败，请稍后重试。";
+        }finally{
+            if(manualCheck && request==updateRequest)UpdateButton.IsEnabled=true;
+        }
     }
 }

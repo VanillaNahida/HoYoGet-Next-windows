@@ -15,6 +15,7 @@ internal sealed class Preferences
     internal static readonly string Profile = Path.Combine(Root,"WebView2");
     internal static readonly string Avatar = Path.Combine(Root,"avatar.jpg");
     static string Key(int g,int r) => new[]{"ys","sr","zzz"}[g] + (r==0?"-china":"-global");
+    public bool UseGitHubUpdates { get; set; }
     public int Game { get; set; }
     public int Region { get; set; }
     public Dictionary<string,string> Paths { get; set; } = new();
@@ -44,6 +45,11 @@ internal sealed class Preferences
         string key=Key(game,region);
         if(manual)Manual.Add(key);else Manual.Remove(key);
         if(path!=null)Paths[key]=path;
+        return Save(folder);
+    }
+
+    public bool Save(string folder)
+    {
         try {
             Directory.CreateDirectory(folder);
             var file=Path.Combine(folder,"settings.json");

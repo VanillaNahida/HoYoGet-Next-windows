@@ -20,11 +20,19 @@ internal static class ReleaseTests
                 reply.StatusCode=HttpStatusCode.OK;
                 reply.Content=new StringContent("""{"tag_name":"v3.0.0"}""");
             }else if(redirect){
-                reply.StatusCode=HttpStatusCode.Found;
-                reply.Headers.Location=new Uri(Releases.Project+"/releases/tag/v2.0.0");
+                reply.StatusCode=HttpStatusCode.OK;
+                reply.RequestMessage=new(HttpMethod.Get,new Uri(request.RequestUri,"tag/v2.0.0"));
+                reply.Content=new StringContent("<h2>更新内容</h2><ul><li>A &amp; B</li></ul><h2>Windows x64 下载</h2>");
             }
             return Task.FromResult(reply);
         }
+    }
+
+    sealed class PendingRelease : HttpMessageHandler
+    {
+        public readonly TaskCompletionSource<HttpResponseMessage> Pending=new();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+            =>Pending.Task;
     }
 
     internal static async Task Check(MainWindow window,string[] args)
@@ -44,7 +52,41 @@ internal static class ReleaseTests
            Releases.Compare("v0.1.0","1.0.0")>=0)throw new Exception("Version comparison failed");
         using var redirect=new HttpClient(new Fixture(true));
         using var api=new HttpClient(new Fixture(false));
-        if(await Releases.Latest(redirect)!="v2.0.0" || await Releases.Latest(api)!="v3.0.0")
-            throw new Exception("Release tag parsing failed");
+        if((await Releases.Latest(true,api))?.Tag!="v3.0.0" || await Releases.Latest(false,api)!=null)
+            throw new Exception("Release fallback failed");
+        foreach(bool github in new[]{false,true}){
+            var version=await Releases.Latest(github,redirect);
+            if(version is not {Tag:"v2.0.0",Notes:"• A & B"})throw new Exception("Release parsing failed");
+            var dialog=new UpdateDialog(github?"GitHub":"CNB",version);
+            if(dialog.Notes.Text!=version.Notes)throw new Exception("Missing notes");
+            dialog.Close();
+            if(Array.IndexOf(args,"--release-live")>=0){
+                var live=await Releases.Latest(github);
+                if(string.IsNullOrWhiteSpace(live?.Notes))throw new Exception("Missing live notes");
+            }
+        }
+        var pending=new PendingRelease();
+        using var client=new HttpClient(pending);
+        var startup=window.CheckUpdate(false,client);
+        // A newer check supersedes the in-flight request, just like changing channels.
+        var status=window.Status.Text;
+        var unavailable=new PendingRelease();
+        unavailable.Pending.SetException(new HttpRequestException());
+        using var offline=new HttpClient(unavailable);
+        await window.CheckUpdate(false,offline);
+        pending.Pending.SetResult(new HttpResponseMessage(HttpStatusCode.OK){
+            RequestMessage=new(HttpMethod.Get,Releases.LatestUrl(window.UpdateChannel.SelectedIndex==1).Replace("/latest","/tag/v999.0.0")),
+            Content=new StringContent("<h2>更新内容</h2>test")
+        });
+        await startup;
+        if(window.Status.Text!=status)throw new Exception("Background update changed status");
+        var folder=Directory.CreateTempSubdirectory();
+        try{
+            var prefs=Preferences.Load(folder.FullName);
+            if(prefs.UseGitHubUpdates)throw new Exception("Expected CNB");
+            prefs.UseGitHubUpdates=true;
+            if(!prefs.Save(folder.FullName) || !Preferences.Load(folder.FullName).UseGitHubUpdates)
+                throw new Exception("Channel persistence failed");
+        }finally{folder.Delete(true);}
     }
 }
