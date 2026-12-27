@@ -13,6 +13,10 @@ internal static class LinkCheck
         AllowAutoRedirect = false, UseCookies = false
     }) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 1024 * 1024 };
 
+    internal static bool IsStarRailLog(Uri uri) =>
+        uri.Host == "public-operation-hkrpg.mihoyo.com" &&
+        uri.AbsolutePath == "/common/hkrpg_gacha_record/api/getGachaLog";
+
     internal static Uri Endpoint(string link, int game, int region)
     {
         if (!Cache.Valid(link, game, region)) throw new ArgumentException();
@@ -22,7 +26,8 @@ internal static class LinkCheck
         var host = "public-operation-" + codes[game] +
             (region == 0 ? ".mihoyo.com" : "-sg.hoyoverse.com");
         var path = game == 0 ? "/gacha_info/api/getGachaLog" : "/common/gacha_record/api/getGachaLog";
-        if (game == 0 && source.AbsolutePath == "/gacha_info/api/getBeyondGachaLog")
+        if ((game == 0 && source.AbsolutePath == "/gacha_info/api/getBeyondGachaLog") ||
+            (game == 1 && IsStarRailLog(source)))
             path = source.AbsolutePath;
         var query = HttpUtility.ParseQueryString(source.Query);
         if (string.IsNullOrEmpty(query["gacha_type"])) query["gacha_type"] = pools[game];

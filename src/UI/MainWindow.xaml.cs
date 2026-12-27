@@ -22,6 +22,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        HistoryCards.ItemsSource=history.Items;
+        toastTimer.Tick+=(_,_)=>{toastTimer.Stop();Toast.IsOpen=false;};
         Nav.SelectedIndex=0;
         Game.SelectedIndex=prefs.Game;
         Region.SelectedIndex=prefs.Region;
@@ -30,7 +32,7 @@ public partial class MainWindow : Window
         passport.Verify=VerifyChallenge;
         openDevicePage=ct=>new AccountBrowser(this,BrowserPurpose.Device).Open(ct);
         cooldown.Tick+=(_,_)=>UpdateCooldown();
-        Closed+=(_,_)=>{revision++;pending?.Cancel();accountWork?.Cancel();StopLogin();cooldown.Stop();view?.Dispose();};
+        Closed+=(_,_)=>{revision++;pending?.Cancel();accountWork?.Cancel();StopLogin();cooldown.Stop();toastTimer.Stop();var old=view;view=null;old?.Dispose();};
     }
     void Clear(object s,RoutedEventArgs e)
     {
@@ -168,7 +170,12 @@ public partial class MainWindow : Window
     }
     void CloseWeb(object s,RoutedEventArgs e)
     {
-        Host.Children.Clear();view?.Dispose();view=null;
+        toastTimer.Stop();
+        Toast.IsOpen=HistoryPopup.IsOpen=false;
+        var old=view;
+        view=null;
+        Host.Children.Clear();
+        old?.Dispose();
         Status.Text="网页已关闭，登录状态由本地浏览器配置保存。";
     }
     void Refresh(object s,RoutedEventArgs e)
@@ -190,8 +197,9 @@ public partial class MainWindow : Window
             if(view!=w)return;
             await w.EnsureCoreWebView2Async(env);
             if(view!=w)return;
+            WatchCloud(w,Site.SelectedIndex);
             w.NavigationCompleted+=(_,a)=>{if(view!=w)return;
-                Status.Text=a.IsSuccess?"官方网页  ·  切换页面将关闭当前网页":"加载失败，请检查网络后刷新。"+a.WebErrorStatus;};
+                Status.Text=a.IsSuccess?"打开抽卡历史后将自动复制匹配链接，请勿分享  ·  切换页面将关闭网页":"加载失败，请检查网络后刷新。"+a.WebErrorStatus;};
             w.Source=new Uri(url);
         }catch{if(view==w){CloseWeb(this,new());Status.Text="启动失败，请检查 data 目录写入权限和 Edge WebView2 Runtime 后刷新。";}}
     }

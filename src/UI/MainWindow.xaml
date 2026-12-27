@@ -73,6 +73,34 @@
 <ComboBox Name="Site" Width="190" SelectionChanged="OpenSite"/>
 <ui:Button Margin="10,0" Content="刷新" Click="Refresh"/>
 <ui:Button Content="关闭网页" Click="CloseWeb"/>
+<ui:Button Name="HistoryButton" Visibility="Collapsed" Margin="10,0,0,0" Click="ShowHistory" Content="查看捕获的链接"/>
+<Popup Name="HistoryPopup" PlacementTarget="{Binding ElementName=HistoryButton}" Placement="Bottom" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True">
+    <Border Background="#F3F6FC" BorderBrush="#CBD9ED" BorderThickness="1" CornerRadius="14" Padding="16" Width="390">
+        <StackPanel>
+            <TextBlock FontWeight="SemiBold" FontSize="16" Text="近期捕获的链接"/>
+            <TextBlock Margin="0,6,0,10" Foreground="#526581" Text="点击卡片复制完整链接，退出程序后清空。"/>
+            <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl Name="HistoryCards">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <ui:Button Click="CopyCard" Margin="0,3,6,3" Padding="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel>
+                                    <TextBlock FontWeight="SemiBold" Text="{Binding Title}"/>
+                                    <TextBlock FontSize="12" Foreground="#526581" Margin="0,5,0,0" Text="{Binding Preview}" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </ui:Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </StackPanel>
+    </Border>
+</Popup>
+<Popup Name="Toast" PlacementTarget="{Binding ElementName=Host}" Placement="Center" AllowsTransparency="True" IsHitTestVisible="False" PopupAnimation="Fade">
+    <Border Background="#ED172C4B" CornerRadius="12" Padding="20,12">
+        <TextBlock Name="ToastText" Foreground="White" FontSize="15"/>
+    </Border>
+</Popup>
 </WrapPanel>
 <Grid Name="Host"/>
 </DockPanel>

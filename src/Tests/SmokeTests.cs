@@ -8,6 +8,24 @@ public partial class App
         var temp=System.IO.Path.GetTempFileName();
         try{
             window.Show();
+            var history=new CloudHistory();
+            const string ys="https://webstatic.mihoyo.com/hk4e/event/e20190909gacha-v3/index.html?authkey=a%2Bb%3D&game_biz=hk4e_cn#/log";
+            const string sr="https://public-operation-hkrpg.mihoyo.com/common/gacha_record/api/getGachaLog?authkey=";
+            const string starRail="https://public-operation-hkrpg.mihoyo.com/common/hkrpg_gacha_record/api/getGachaLog";
+            const string api=starRail+"?authkey=a%2Bb%3D&game_biz=hkrpg_cn&page=1";
+            var rail=new CloudHistory();
+            if(rail.Capture(starRail,1) || rail.Capture(api,0) || !rail.Capture(sr+"a%2Bb%3D",1)
+                || !rail.Capture(api,1) || rail.Capture(api.Replace("page=1","page=2"),1)
+                || rail.Items.Count!=1 || rail.Items[0].Url!=api
+                || LinkCheck.Endpoint(api,1,0).GetLeftPart(System.UriPartial.Path)!=starRail)
+                throw new System.Exception("Star Rail log capture failed");
+            if(history.Capture(ys,1) || history.Capture(ys.Replace("mihoyo.com","mihoyo.com.example.org"),0)
+                || history.Capture(sr,1) || !history.Capture(ys,0) || history.Items[0].Url!=ys
+                || history.Items[0].Preview.Contains('?') || history.Capture(ys.Replace("#/log","&page=2"),0))
+                throw new System.Exception("Cloud matching failed");
+            for(int i=0;i<11;i++)history.Capture(sr+i,1);
+            if(history.Items.Count!=10 || history.Items[0].Url!=sr+10 || history.Items[9].Url!=sr+1)
+                throw new System.Exception("Cloud history failed");
             await ReleaseTests.Check(window,args);
             var rows=HoYoGet.MainWindow.Rows([new Role("hk4e_cn","1","test","60","cn_gf01","国服"),
                 new Role("nap_cn","2","test","60","prod_gf_cn","国服")],"");
